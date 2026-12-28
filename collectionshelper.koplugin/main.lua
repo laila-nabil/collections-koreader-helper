@@ -722,8 +722,16 @@ function CollectionsHelper:saveMatrixChanges()
         ReadCollection:addRemoveItemMultiple(book.file, self.staged_membership[book.file])
     end
     ReadCollection:write()
-    UIManager:close(self.matrix_dialog)
-    self.matrix_dialog = nil
+    self.new_collections = {}
+    for _, book in ipairs(self.books) do
+        local membership = ReadCollection:getCollectionsWithFile(book.file)
+        self.original_membership[book.file] = util.tableDeepCopy(membership)
+        self.staged_membership[book.file] = util.tableDeepCopy(membership)
+    end
+    self.active_filter = { kind = "all" }
+    self.book_offset = 1
+    self:refreshVisibleBooks()
+    self:showMatrixPage()
     UIManager:show(InfoMessage:new{ text = _("Collection changes saved.") })
 end
 
