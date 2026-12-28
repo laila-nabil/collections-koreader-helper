@@ -525,6 +525,7 @@ function CollectionsHelper:showCollectionCountFilter()
                     UIManager:close(dialog)
                     self.active_filter = { kind = "fewer_than", count = count }
                     self.book_offset = 1
+                    self:refreshVisibleBooks()
                     self:showMatrixPage()
                 end),
             },
