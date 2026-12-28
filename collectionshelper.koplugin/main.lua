@@ -131,16 +131,33 @@ function CollectionsHelper:scanBooks(on_done)
                         elseif attr.mode == "directory" then
                             push_directory(stack, path)
                         elseif attr.mode == "file" then
+                            local is_image = DocumentRegistry:isImageFile(entry)
                             local provider_ok, supported = pcall(DocumentRegistry.hasProvider, DocumentRegistry, entry)
-                            if provider_ok and supported then
+                            if not is_image and provider_ok and supported then
                                 local real_file = ffiUtil.realpath(path) or path
                                 if not book_by_path[real_file] then
                                     book_by_path[real_file] = true
+                                    local display_title
+                                    if self.ui.bookinfo then
+                                        local title_ok, properties = pcall(
+                                            self.ui.bookinfo.getDocProps,
+                                            self.ui.bookinfo,
+                                            real_file
+                                        )
+                                        if title_ok and properties then
+                                            display_title = properties.display_title or properties.title
+                                        end
+                                    end
+                                    if not display_title or display_title == "" then
+                                        display_title = entry:gsub("%.[^%.]+$", "")
+                                    end
                                     table.insert(books, {
                                         file = real_file,
-                                        text = entry,
+                                        text = display_title,
+                                        filename = entry,
                                         directory = frame.path,
                                     })
+                                    coroutine.yield()
                                 end
                             end
                         end
@@ -228,7 +245,7 @@ function CollectionsHelper:prepareMatrixState()
     for _, book in ipairs(self.books) do
         book.label = book.text
         if name_counts[book.text] > 1 then
-            book.label = book.text .. "\n" .. book.directory
+            book.label = book.text .. "\n" .. book.filename .. " — " .. book.directory
         end
         local membership = ReadCollection:getCollectionsWithFile(book.file)
         self.original_membership[book.file] = util.tableDeepCopy(membership)

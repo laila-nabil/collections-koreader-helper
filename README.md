@@ -14,7 +14,7 @@ If **Extract all files** is not available, unzip the archive on a computer and c
 
 ## How to use
 
-Open **Collections matrix** from KOReader's main menu. When the scan finishes, each supported local book appears as a row and each collection appears as a column. `!` marks a book that belongs to no collection. Books with the same filename show their folder path to tell them apart.
+Open **Collections matrix** from KOReader's main menu. When the scan finishes, supported book documents appear as rows and collections as columns. Image files such as PNGs are excluded. Rows use the readable book title from metadata when available; if metadata has no title, the filename is shown without its extension. `!` marks a book that belongs to no collection. Duplicate titles include the filename and folder path to tell them apart.
 
 - Tap a checkbox cell to stage that book's membership in that collection. The matrix reflects changes immediately, but they are not written until you tap **Save**.
 - Use **← Collections** and **→ Collections** to move across collection columns. Use **↑ Books** and **↓ Books** to move through book rows. The book name column stays visible as you change collection pages.
