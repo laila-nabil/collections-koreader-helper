@@ -1,0 +1,424 @@
+local ButtonDialog = require("ui/widget/buttondialog")
+local Device = require("device")
+local DocumentRegistry = require("document/documentregistry")
+local ffiUtil = require("ffi/util")
+local InfoMessage = require("ui/widget/infomessage")
+local InputDialog = require("ui/widget/inputdialog")
+local lfs = require("libs/libkoreader-lfs")
+local logger = require("logger")
+local ProgressbarDialog = require("ui/widget/progressbardialog")
+local ReadCollection = require("readcollection")
+local UIManager = require("ui/uimanager")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local util = require("util")
+local _ = require("gettext")
+local T = ffiUtil.template
+
+local CollectionsHelper = WidgetContainer:extend{
+    name = "collectionshelper",
+    scan_batch_size = 120,
+    rows_per_page = 6,
+}
+
+function CollectionsHelper:init()
+    self.ui.menu:registerToMainMenu(self)
+end
+
+function CollectionsHelper:addToMainMenu(menu_items)
+    menu_items.uncollected_books = {
+        text = _("Collections matrix"),
+        callback = function()
+            self:openMatrix()
+        end,
+    }
+end
+
+function CollectionsHelper:getStorageRoots()
+    local roots = {}
+    local seen = {}
+    local function add_root(path)
+        if type(path) ~= "string" or path == "" then
+            return
+        end
+        local real_path = ffiUtil.realpath(path) or path
+        if not seen[real_path] then
+            seen[real_path] = true
+            table.insert(roots, real_path)
+        end
+    end
+
+    add_root(Device.home_dir)
+    local ok, has_sd, sd_path = pcall(Device.hasExternalSD, Device)
+    if ok and has_sd then
+        add_root(sd_path)
+    end
+    return roots
+end
+
+function CollectionsHelper:scanBooks(on_done)
+    local roots = self:getStorageRoots()
+    if #roots == 0 then
+        on_done({}, 0, 0)
+        return
+    end
+
+    local books = {}
+    local book_by_path = {}
+    local visited_dirs = {}
+    local skipped_dirs = 0
+    local scanned_entries = 0
+    local scan_dialog = ProgressbarDialog:new{
+        title = _("Scanning book storage"),
+        subtitle = _("Checking internal storage and SD card…"),
+        dismissable = false,
+    }
+    scan_dialog:show()
+
+    local last_progress_update = os.time()
+    local function update_scan_status()
+        local now = os.time()
+        if now - last_progress_update < 2 then
+            return
+        end
+        last_progress_update = now
+        UIManager:close(scan_dialog)
+        scan_dialog = ProgressbarDialog:new{
+            title = _("Scanning book storage"),
+            subtitle = T(_("Scanned %1 entries; found %2 books."), scanned_entries, #books),
+            dismissable = false,
+        }
+        scan_dialog:show()
+    end
+
+    local function run_scan()
+        local task = coroutine.create(function()
+            local function push_directory(stack, path)
+                local canonical = ffiUtil.realpath(path) or path
+                if visited_dirs[canonical] then
+                    return
+                end
+                visited_dirs[canonical] = true
+                local ok, iterator, directory_state = pcall(lfs.dir, path)
+                if not ok or not iterator then
+                    skipped_dirs = skipped_dirs + 1
+                    return
+                end
+                table.insert(stack, {
+                    path = path,
+                    iterator = iterator,
+                    directory_state = directory_state,
+                })
+            end
+
+            for _, root in ipairs(roots) do
+                local stack = {}
+                push_directory(stack, root)
+                while #stack > 0 do
+                    local frame = stack[#stack]
+                    local ok, entry = pcall(frame.iterator, frame.directory_state, frame.control)
+                    if not ok then
+                        skipped_dirs = skipped_dirs + 1
+                        table.remove(stack)
+                    elseif entry == nil then
+                        table.remove(stack)
+                    elseif entry ~= "." and entry ~= ".." then
+                        frame.control = entry
+                        scanned_entries = scanned_entries + 1
+                        local path = frame.path .. "/" .. entry
+                        local attr_ok, attr = pcall(lfs.attributes, path)
+                        if not attr_ok or not attr then
+                            skipped_dirs = skipped_dirs + 1
+                        elseif attr.mode == "directory" then
+                            push_directory(stack, path)
+                        elseif attr.mode == "file" then
+                            local provider_ok, supported = pcall(DocumentRegistry.hasProvider, DocumentRegistry, entry)
+                            if provider_ok and supported then
+                                local real_file = ffiUtil.realpath(path) or path
+                                if not book_by_path[real_file] then
+                                    book_by_path[real_file] = true
+                                    table.insert(books, {
+                                        file = real_file,
+                                        text = entry,
+                                        directory = frame.path,
+                                    })
+                                end
+                            end
+                        end
+
+                        if scanned_entries % self.scan_batch_size == 0 then
+                            coroutine.yield()
+                        end
+                    else
+                        frame.control = entry
+                    end
+                end
+            end
+        end)
+
+        local function resume_scan()
+            local ok, err = coroutine.resume(task)
+            if not ok then
+                skipped_dirs = skipped_dirs + 1
+                logger.warn("Collections Helper: storage scan stopped:", err)
+            end
+            if coroutine.status(task) == "suspended" and ok then
+                update_scan_status()
+                UIManager:nextTick(resume_scan)
+                return
+            end
+
+            UIManager:close(scan_dialog)
+            table.sort(books, function(a, b)
+                local left = a.text:lower()
+                local right = b.text:lower()
+                if left == right then
+                    return a.directory:lower() < b.directory:lower()
+                end
+                return left < right
+            end)
+            on_done(books, skipped_dirs, scanned_entries)
+        end
+        UIManager:nextTick(resume_scan)
+    end
+
+    run_scan()
+end
+
+function CollectionsHelper:openMatrix()
+    self:scanBooks(function(books, skipped_dirs, scanned_entries)
+        self.books = books
+        self.skipped_dirs = skipped_dirs
+        self.scanned_entries = scanned_entries
+        self:prepareMatrixState()
+        self.book_offset = 1
+        self.collection_offset = 1
+        self:showMatrixPage()
+        if skipped_dirs > 0 then
+            UIManager:show(InfoMessage:new{
+                text = T(_("Matrix ready. Skipped %1 inaccessible folders."), skipped_dirs),
+            })
+        elseif #books == 0 then
+            UIManager:show(InfoMessage:new{ text = _("No supported books found in internal storage or SD card.") })
+        end
+    end)
+end
+
+function CollectionsHelper:prepareMatrixState()
+    self.collections = {}
+    self.original_membership = {}
+    self.staged_membership = {}
+    self.new_collections = {}
+
+    for name in pairs(ReadCollection.coll) do
+        table.insert(self.collections, name)
+    end
+    table.sort(self.collections, function(a, b)
+        local order_a = ReadCollection.coll_settings[a].order or 0
+        local order_b = ReadCollection.coll_settings[b].order or 0
+        if order_a == order_b then
+            return a:lower() < b:lower()
+        end
+        return order_a < order_b
+    end)
+
+    local name_counts = {}
+    for _, book in ipairs(self.books) do
+        name_counts[book.text] = (name_counts[book.text] or 0) + 1
+    end
+    for _, book in ipairs(self.books) do
+        book.label = book.text
+        if name_counts[book.text] > 1 then
+            book.label = book.text .. "\n" .. book.directory
+        end
+        local membership = ReadCollection:getCollectionsWithFile(book.file)
+        self.original_membership[book.file] = util.tableDeepCopy(membership)
+        self.staged_membership[book.file] = util.tableDeepCopy(membership)
+    end
+end
+
+function CollectionsHelper:getVisibleColumnCount()
+    local screen_width = Device.screen:getWidth()
+    local dialog_width = screen_width - Device.screen:scaleBySize(24)
+    local content_width = dialog_width - Device.screen:scaleBySize(44)
+    local target_book_width = math.floor(content_width * 0.43)
+    local cell_width = Device.screen:scaleBySize(76)
+    local spacing = Device.screen:scaleBySize(4)
+    local remaining = content_width - target_book_width - spacing * 4
+    return math.max(1, math.floor(remaining / (cell_width + spacing))), cell_width, dialog_width
+end
+
+function CollectionsHelper:showMatrixPage()
+    if self.matrix_dialog then
+        UIManager:close(self.matrix_dialog)
+        self.matrix_dialog = nil
+    end
+
+    local visible_columns, cell_width, dialog_width = self:getVisibleColumnCount()
+    local last_book = math.min(#self.books, self.book_offset + self.rows_per_page - 1)
+    local last_collection = math.min(#self.collections, self.collection_offset + visible_columns - 1)
+    local page_count = math.max(1, math.ceil(#self.books / self.rows_per_page))
+    local column_page_count = math.max(1, math.ceil(#self.collections / visible_columns))
+    local title = T(_("Collections matrix — books %1/%2, collections %3/%4"),
+        math.ceil(self.book_offset / self.rows_per_page), page_count,
+        math.ceil(self.collection_offset / visible_columns), column_page_count)
+    local buttons = {}
+    table.insert(buttons, {
+        { text = "← Collections", enabled = self.collection_offset > 1,
+            callback = function()
+                self.collection_offset = math.max(1, self.collection_offset - visible_columns)
+                self:showMatrixPage()
+            end },
+        { text = "→ Collections", enabled = self.collection_offset + visible_columns <= #self.collections,
+            callback = function()
+                self.collection_offset = self.collection_offset + visible_columns
+                self:showMatrixPage()
+            end },
+        { text = "↑ Books", enabled = self.book_offset > 1,
+            callback = function()
+                self.book_offset = math.max(1, self.book_offset - self.rows_per_page)
+                self:showMatrixPage()
+            end },
+        { text = "↓ Books", enabled = self.book_offset + self.rows_per_page <= #self.books,
+            callback = function()
+                self.book_offset = self.book_offset + self.rows_per_page
+                self:showMatrixPage()
+            end },
+    })
+
+    table.insert(buttons, {
+        { text = _("+ Collection"), callback = function() self:showNewCollectionDialog() end },
+        { text = _("Save"), callback = function() self:saveMatrixChanges() end },
+        { text = _("Cancel"), callback = function() self:cancelMatrixChanges() end },
+    })
+
+    local header = {{ text = _("Book"), height = Device.screen:scaleBySize(44), align = "left" }}
+    for collection_index = self.collection_offset, last_collection do
+        local name = self.collections[collection_index]
+        local shown_name = name == ReadCollection.default_collection_name and _("Favorites") or name
+        table.insert(header, {
+            text = shown_name,
+            width = cell_width,
+            height = Device.screen:scaleBySize(44),
+            callback = function() end,
+        })
+    end
+    table.insert(buttons, header)
+
+    if #self.books == 0 then
+        table.insert(buttons, {{ text = _("No supported books found"),
+            height = Device.screen:scaleBySize(52), align = "left", callback = function() end }})
+    end
+
+    for book_index = self.book_offset, last_book do
+        local book = self.books[book_index]
+        local has_membership = next(self.staged_membership[book.file]) ~= nil
+        local label = (has_membership and "  " or "! ") .. book.label
+        local row = {{
+            text = label,
+            height = Device.screen:scaleBySize(58),
+            align = "left",
+            font_size = 18,
+        }}
+        for collection_index = self.collection_offset, last_collection do
+            local collection_name = self.collections[collection_index]
+            local file = book.file
+            local selected_collection = collection_name
+            table.insert(row, {
+                text = self.staged_membership[file][selected_collection] and "[x]" or "[ ]",
+                width = cell_width,
+                height = Device.screen:scaleBySize(58),
+                font_size = 22,
+                callback = function()
+                    self.staged_membership[file][selected_collection] = not self.staged_membership[file][selected_collection] or nil
+                    self:showMatrixPage()
+                end,
+            })
+        end
+        table.insert(buttons, row)
+    end
+
+    self.matrix_dialog = ButtonDialog:new{
+        title = title,
+        title_align = "center",
+        buttons = buttons,
+        width = dialog_width,
+        rows_per_page = self.rows_per_page + 3,
+        dismissable = false,
+    }
+    UIManager:show(self.matrix_dialog)
+end
+
+function CollectionsHelper:showNewCollectionDialog()
+    local dialog
+    dialog = InputDialog:new{
+        title = _("Add collection column"),
+        input_hint = _("Collection name"),
+        buttons = {{
+            {
+                text = _("Cancel"),
+                id = "close",
+                callback = function()
+                    UIManager:close(dialog)
+                end,
+            },
+            {
+                text = _("Add"),
+                is_enter_default = true,
+                callback = function()
+                    local name = util.trim(dialog:getInputText())
+                    if name == "" then
+                        UIManager:show(InfoMessage:new{ text = _("Enter a collection name.") })
+                        return
+                    end
+                    for _, existing in ipairs(self.collections) do
+                        if existing:lower() == name:lower() then
+                            UIManager:show(InfoMessage:new{ text = _("A collection with that name already exists.") })
+                            return
+                        end
+                    end
+                    UIManager:close(dialog)
+                    table.insert(self.collections, name)
+                    self.new_collections[name] = true
+                    for _, book in ipairs(self.books) do
+                        self.original_membership[book.file][name] = nil
+                        self.staged_membership[book.file][name] = nil
+                    end
+                    local visible_columns = self:getVisibleColumnCount()
+                    self.collection_offset = math.max(1, #self.collections - visible_columns + 1)
+                    self:showMatrixPage()
+                end,
+            },
+        }},
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+function CollectionsHelper:saveMatrixChanges()
+    for name in pairs(self.new_collections) do
+        if not ReadCollection.coll[name] then
+            ReadCollection:addCollection(name)
+        end
+    end
+    for _, book in ipairs(self.books) do
+        ReadCollection:addRemoveItemMultiple(book.file, self.staged_membership[book.file])
+    end
+    ReadCollection:write()
+    UIManager:close(self.matrix_dialog)
+    self.matrix_dialog = nil
+    UIManager:show(InfoMessage:new{ text = _("Collection changes saved.") })
+end
+
+function CollectionsHelper:cancelMatrixChanges()
+    if self.matrix_dialog then
+        UIManager:close(self.matrix_dialog)
+        self.matrix_dialog = nil
+    end
+    self.books = nil
+    self.collections = nil
+    self.original_membership = nil
+    self.staged_membership = nil
+    self.new_collections = nil
+end
+
+return CollectionsHelper
