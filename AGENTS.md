@@ -6,7 +6,7 @@ The plugin lives in `collectionshelper.koplugin/`. KOReader loads the plugin fro
 
 ## Development and Verification
 
-Install or symlink `collectionshelper.koplugin/` into KOReader's `plugins/` directory, restart KOReader, and enable **Collections Helper** in Plugin management. In the plugin, verify Setup adds/removes persistent folders and Start scans only those folders. Check matrix arrows, membership checkboxes (tapping a cell should refresh that cell without rebuilding the full matrix), `!` for books in no collections, filters for no memberships, a membership count, and selected collections (which should hide their columns), staged edits, collection creation, Save persistence, and Cancel discard. Confirm PNGs, scripts, and dictionary files such as `dicthtml-*` are excluded, unreadable folders do not stop the scan, and Log displays available plugin and KOReader crash log entries with battery checkpoints.
+Install or symlink `collectionshelper.koplugin/` into KOReader's `plugins/` directory, restart KOReader, and enable **Collection Manager** in Plugin management. In the plugin, verify Setup adds/removes persistent folders and Start scans only those folders. Check matrix arrows, membership checkboxes (tapping a cell should refresh that cell without rebuilding the full matrix), `!` for books in no collections, filters for no memberships, a membership count, and selected collections (which should hide their columns), staged edits, collection creation, Save persistence, and Cancel discard. Confirm PNGs, scripts, and dictionary files such as `dicthtml-*` are excluded, unreadable folders do not stop the scan, and Log displays available plugin and KOReader crash log entries with battery checkpoints.
 
 This repository does not currently include KOReader's Lua runtime or build scripts. Test inside a KOReader installation. If available, run `luac -p collectionshelper.koplugin/main.lua collectionshelper.koplugin/_meta.lua` for a syntax check.
 
@@ -21,3 +21,4 @@ The Git history currently has only the initial `first commit`, so no commit conv
 ## Collection Safety
 
 Persist collection edits through `ReadCollection:write()` after changing membership. Do not write directly to KOReader's `collection.lua`; use `ReadCollection` methods so existing ordering and settings remain intact.
+

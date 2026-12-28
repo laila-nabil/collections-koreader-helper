@@ -1,10 +1,10 @@
-# Collections Helper for KOReader
+# Collection Manager for KOReader
 
-Collections Helper adds a small launch menu to KOReader. Use **Setup** to choose which folders to scan, **Start** to open the book-by-collection matrix, and **Log** to inspect recent plugin and KOReader crash log entries.
+Collection Manager adds a small launch menu to KOReader. Use **Setup** to choose which folders to scan, **Start** to open the book-by-collection matrix, and **Log** to inspect recent plugin and KOReader crash log entries.
 
 ## Install
 
-Copy `collectionshelper.koplugin/` into KOReader's `plugins/` directory, restart KOReader, and enable **Collections Helper** in Plugin management. On a Kobo, the path is `/mnt/onboard/.adds/koreader/plugins/` (`.adds` is inside the Kobo's `mnt/onboard` storage).
+Copy `collectionshelper.koplugin/` into KOReader's `plugins/` directory, restart KOReader, and enable **Collection Manager** in Plugin management. On a Kobo, the path is `/mnt/onboard/.adds/koreader/plugins/` (`.adds` is inside the Kobo's `mnt/onboard` storage).
 
 ### Install a ZIP on the Kobo
 
@@ -14,7 +14,7 @@ If **Extract all files** is not available, unzip the archive on a computer and c
 
 ## How to use
 
-Open **Collections Helper** from KOReader's main menu. In **Setup**, choose **Add folder…** and select each folder to scan, such as a books folder on internal storage and one on the SD card. Add a parent folder to include its subfolders. Remove folders from Setup when you no longer want them scanned; the list is saved between launches. The first run starts with no folders selected.
+Open **Collection Manager** from KOReader's main menu. In **Setup**, choose **Add folder…** and select each folder to scan, such as a books folder on internal storage and one on the SD card. Add a parent folder to include its subfolders. Remove folders from Setup when you no longer want them scanned; the list is saved between launches. The first run starts with no folders selected.
 
 Choose **Start** to scan only the selected folders. Supported book documents appear as rows and collections as columns. Image files, scripts, and Kobo/KOReader dictionary files such as `dicthtml-*` are excluded. Rows use the readable book title from metadata when available; if metadata has no title, the filename is shown without its extension. `!` marks a book that belongs to no collection. Duplicate titles include the filename and folder path to tell them apart.
 
@@ -28,4 +28,5 @@ On large libraries, the view reports scan progress before opening the matrix. It
 
 ## Crash logs
 
-Choose **Log** in Collections Helper to view the recent contents and paths of `settings/collectionshelper-crash.log` and KOReader's `crash.log`. The plugin log records caught plugin errors and battery percentage/charging checkpoints at plugin open, scan start/end, and Save/Cancel. KOReader's log is useful for full application crashes. Connect the Kobo over USB to copy either file to a computer.
+Choose **Log** in Collection Manager to view the recent contents and paths of `settings/collectionshelper-crash.log` and KOReader's `crash.log`. The plugin log records caught plugin errors and battery percentage/charging checkpoints at plugin open, scan start/end, and Save/Cancel. KOReader's log is useful for full application crashes. Connect the Kobo over USB to copy either file to a computer.
+

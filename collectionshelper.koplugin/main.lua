@@ -64,8 +64,8 @@ end
 
 function CollectionsHelper:addToMainMenu(menu_items)
     menu_items.collections_helper = {
-        text = _("Collections Helper"),
-        callback = self:guard("open Collections Helper", function()
+        text = _("Collection Manager"),
+        callback = self:guard("open Collection Manager", function()
             self:showHome()
         end),
     }
@@ -88,7 +88,7 @@ function CollectionsHelper:showHome()
     end
     local dialog
     dialog = ButtonDialog:new{
-        title = _("Collections Helper"),
+        title = _("Collection Manager"),
         buttons = {
             {{ text = _("Start"), callback = self:guard("start matrix", function()
                 UIManager:close(dialog)
@@ -661,7 +661,7 @@ function CollectionsHelper:showMatrixPage()
     local last_collection = math.min(#self.visible_collections, self.collection_offset + visible_columns - 1)
     local page_count = math.max(1, math.ceil(#self.visible_books / self.rows_per_page))
     local column_page_count = math.max(1, math.ceil(#self.visible_collections / visible_columns))
-    local title = T(_("Collections matrix — books %1/%2, collections %3/%4"),
+    local title = T(_("Collection Manager — books %1/%2, collections %3/%4"),
         math.ceil(self.book_offset / self.rows_per_page), page_count,
         math.ceil(self.collection_offset / visible_columns), column_page_count)
     local buttons = {}
