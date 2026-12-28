@@ -22,6 +22,18 @@ local CollectionsHelper = WidgetContainer:extend{
     rows_per_page = 9,
 }
 
+local function isDictionaryPath(path)
+    local normalized = "/" .. path:lower():gsub("\\", "/") .. "/"
+    return normalized:find("/.kobo/dict/", 1, true)
+        or normalized:find("/.kobo/custom-dict/", 1, true)
+        or normalized:find("/.adds/koreader/data/dict/", 1, true)
+        or normalized:find("/.adds/koreader/data/dictionaries/", 1, true)
+end
+
+local function isDictionaryFile(filename)
+    return filename:lower():match("^dicthtml[%-%._]") ~= nil
+end
+
 function CollectionsHelper:init()
     self.diagnostic_log_path = DataStorage:getSettingsDir() .. "/collectionshelper-crash.log"
     self.koreader_crash_log_path = DataStorage:getDataDir() .. "/crash.log"
@@ -166,7 +178,7 @@ function CollectionsHelper:scanBooks(on_done)
 
     local function run_scan()
         local task = coroutine.create(function()
-            local function push_directory(stack, path)
+            local function scan_directory(path)
                 local canonical = ffiUtil.realpath(path) or path
                 if visited_dirs[canonical] then
                     return
@@ -177,39 +189,24 @@ function CollectionsHelper:scanBooks(on_done)
                     skipped_dirs = skipped_dirs + 1
                     return
                 end
-                table.insert(stack, {
-                    path = path,
-                    iterator = iterator,
-                    directory_state = directory_state,
-                })
-            end
-
-            for _, root in ipairs(roots) do
-                self:writeDiagnostic("INFO", "scanning storage root " .. root)
-                local stack = {}
-                push_directory(stack, root)
-                while #stack > 0 do
-                    local frame = stack[#stack]
-                    local ok, entry = pcall(frame.iterator, frame.directory_state, frame.control)
-                    if not ok then
-                        skipped_dirs = skipped_dirs + 1
-                        table.remove(stack)
-                    elseif entry == nil then
-                        table.remove(stack)
-                    elseif entry ~= "." and entry ~= ".." then
-                        frame.control = entry
+                for entry in iterator, directory_state do
+                    if entry ~= "." and entry ~= ".." then
                         scanned_entries = scanned_entries + 1
-                        local path = frame.path .. "/" .. entry
-                        local attr_ok, attr = pcall(lfs.attributes, path)
+                        local child_path = path .. "/" .. entry
+                        local attr_ok, attr = pcall(lfs.attributes, child_path)
                         if not attr_ok or not attr then
                             skipped_dirs = skipped_dirs + 1
                         elseif attr.mode == "directory" then
-                            push_directory(stack, path)
-                        elseif attr.mode == "file" then
+                            if not isDictionaryPath(child_path) then
+                                scan_directory(child_path)
+                            end
+                        elseif attr.mode == "file" and not isDictionaryPath(child_path)
+                                and not isDictionaryFile(entry) then
                             local is_image = DocumentRegistry:isImageFile(entry)
-                            local provider_ok, supported = pcall(DocumentRegistry.hasProvider, DocumentRegistry, entry)
-                            if not is_image and provider_ok and supported then
-                                local real_file = ffiUtil.realpath(path) or path
+                            local providers_ok, providers = pcall(DocumentRegistry.getProviders, DocumentRegistry, entry)
+                            if not is_image and providers_ok and providers and #providers > 0
+                                    and util.getScriptType(entry) == nil then
+                                local real_file = ffiUtil.realpath(child_path) or child_path
                                 if not book_by_path[real_file] then
                                     book_by_path[real_file] = true
                                     local display_title
@@ -230,21 +227,22 @@ function CollectionsHelper:scanBooks(on_done)
                                         file = real_file,
                                         text = display_title,
                                         filename = entry,
-                                        directory = frame.path,
+                                        directory = path,
                                     })
-                                    coroutine.yield()
                                 end
                             end
                         end
-
                         if scanned_entries % self.scan_batch_size == 0 then
                             self:writeDiagnostic("INFO", T(_("scan progress: %1 entries, %2 books"), scanned_entries, #books))
                             coroutine.yield()
                         end
-                    else
-                        frame.control = entry
                     end
                 end
+            end
+
+            for _, root in ipairs(roots) do
+                self:writeDiagnostic("INFO", "scanning storage root " .. root)
+                scan_directory(root)
             end
         end)
 
