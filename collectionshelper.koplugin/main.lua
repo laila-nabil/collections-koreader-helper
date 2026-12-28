@@ -90,7 +90,7 @@ function CollectionsHelper:showHome()
     dialog = ButtonDialog:new{
         title = _("Collection Manager"),
         buttons = {
-            {{ text = _("Start"), callback = self:guard("start matrix", function()
+            {{ text = _("Manage Books Collection"), callback = self:guard("start matrix", function()
                 UIManager:close(dialog)
                 local folders = self:getScanFolders()
                 if #folders == 0 then
@@ -99,11 +99,11 @@ function CollectionsHelper:showHome()
                 end
                 self:openMatrix()
             end) }},
-            {{ text = _("Setup"), callback = self:guard("open scan setup", function()
+            {{ text = _("Setup Scan Folders"), callback = self:guard("open scan setup", function()
                 UIManager:close(dialog)
                 self:showSetup()
             end) }},
-            {{ text = _("Log"), callback = self:guard("show diagnostics", function()
+            {{ text = _("Crash Logs"), callback = self:guard("show diagnostics", function()
                 UIManager:close(dialog)
                 self:showDiagnostics()
             end) }},
@@ -860,3 +860,4 @@ function CollectionsHelper:cancelMatrixChanges()
 end
 
 return CollectionsHelper
+
