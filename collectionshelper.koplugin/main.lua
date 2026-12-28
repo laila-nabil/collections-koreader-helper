@@ -141,6 +141,9 @@ function CollectionsHelper:showSetup()
     table.insert(buttons, {{ text = _("Done"), id = "close", callback = function()
         UIManager:close(self.setup_dialog)
         self.setup_dialog = nil
+        if #self:getScanFolders() > 0 then
+            self:openMatrix()
+        end
     end }})
     if self.setup_dialog then
         UIManager:close(self.setup_dialog)
