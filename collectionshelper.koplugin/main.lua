@@ -562,6 +562,11 @@ function CollectionsHelper:showMatrixPage()
         math.ceil(self.collection_offset / visible_columns), column_page_count)
     local buttons = {}
     table.insert(buttons, {
+        { text = "≪", font_size = 18, enabled = self.collection_offset > 1,
+            callback = self:guard("jump to first collection", function()
+                self.collection_offset = 1
+                self:showMatrixPage()
+            end) },
         { text = "←", font_size = 18, enabled = self.collection_offset > 1,
             callback = self:guard("move to previous collections", function()
                 self.collection_offset = math.max(1, self.collection_offset - visible_columns)
@@ -570,6 +575,11 @@ function CollectionsHelper:showMatrixPage()
         { text = "→", font_size = 18, enabled = self.collection_offset + visible_columns <= #self.collections,
             callback = self:guard("move to next collections", function()
                 self.collection_offset = self.collection_offset + visible_columns
+                self:showMatrixPage()
+            end) },
+        { text = "≫", font_size = 18, enabled = self.collection_offset + visible_columns <= #self.collections,
+            callback = self:guard("jump to last collection", function()
+                self.collection_offset = math.floor((#self.collections - 1) / visible_columns) * visible_columns + 1
                 self:showMatrixPage()
             end) },
         { text = "↑", font_size = 18, enabled = self.book_offset > 1,
