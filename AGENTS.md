@@ -6,7 +6,7 @@ The plugin lives in `collectionshelper.koplugin/`. KOReader loads the plugin fro
 
 ## Development and Verification
 
-Install or symlink `collectionshelper.koplugin/` into KOReader's `plugins/` directory, restart KOReader, and enable **Collections Helper** in Plugin management. Open **Collections matrix** from the main menu. Verify row and column arrows, membership checkboxes, `!` for books in no collections, staged edits, creating a column, Save persistence, and Cancel discard on a Kobo with books in internal and SD folders. Check that unreadable folders do not stop the scan.
+Install or symlink `collectionshelper.koplugin/` into KOReader's `plugins/` directory, restart KOReader, and enable **Collections Helper** in Plugin management. Open **Collections matrix** from the main menu. Verify row and column arrows, membership checkboxes, `!` for books in no collections, staged edits, creating a column, Save persistence, and Cancel discard on a Kobo with books in internal and SD folders. Check that unreadable folders do not stop the scan. Confirm caught plugin errors appear in `settings/collectionshelper-crash.log` and KOReader crashes remain available in `crash.log`.
 
 This repository does not currently include KOReader's Lua runtime or build scripts. Test inside a KOReader installation. If available, run `luac -p collectionshelper.koplugin/main.lua collectionshelper.koplugin/_meta.lua` for a syntax check.
 

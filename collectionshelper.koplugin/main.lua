@@ -1,4 +1,5 @@
 local ButtonDialog = require("ui/widget/buttondialog")
+local DataStorage = require("datastorage")
 local Device = require("device")
 local DocumentRegistry = require("document/documentregistry")
 local ffiUtil = require("ffi/util")
@@ -13,6 +14,7 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local util = require("util")
 local _ = require("gettext")
 local T = ffiUtil.template
+local unpack = unpack or table.unpack
 
 local CollectionsHelper = WidgetContainer:extend{
     name = "collectionshelper",
@@ -21,16 +23,85 @@ local CollectionsHelper = WidgetContainer:extend{
 }
 
 function CollectionsHelper:init()
+    self.diagnostic_log_path = DataStorage:getSettingsDir() .. "/collectionshelper-crash.log"
+    self.koreader_crash_log_path = DataStorage:getDataDir() .. "/crash.log"
+    self:writeDiagnostic("INFO", "plugin initialized")
     self.ui.menu:registerToMainMenu(self)
 end
 
 function CollectionsHelper:addToMainMenu(menu_items)
     menu_items.uncollected_books = {
         text = _("Collections matrix"),
-        callback = function()
+        callback = self:guard("open matrix", function()
             self:openMatrix()
-        end,
+        end),
     }
+    menu_items.collections_helper_diagnostics = {
+        text = _("Collections Helper diagnostics"),
+        callback = self:guard("show diagnostics", function()
+            self:showDiagnostics()
+        end),
+    }
+end
+
+function CollectionsHelper:writeDiagnostic(context, message)
+    local timestamp = os.date("%Y-%m-%d %H:%M:%S")
+    local line = timestamp .. " [" .. context .. "] " .. tostring(message) .. "\n"
+    local ok, err = pcall(function()
+        local current_size = lfs.attributes(self.diagnostic_log_path, "size") or 0
+        if current_size > 65536 then
+            os.rename(self.diagnostic_log_path, self.diagnostic_log_path .. ".old")
+        end
+        local file, open_error = io.open(self.diagnostic_log_path, "a")
+        if not file then
+            error(open_error or "could not open plugin diagnostic log")
+        end
+        file:write(line)
+        file:close()
+    end)
+    if not ok then
+        logger.err("Collections Helper could not write diagnostics:", err)
+    end
+end
+
+function CollectionsHelper:recordCrash(context, traceback)
+    self:writeDiagnostic("ERROR " .. context, traceback)
+    logger.err("Collections Helper failure in", context, traceback)
+end
+
+function CollectionsHelper:guard(context, callback)
+    return function(...)
+        local args = { ... }
+        local ok, result = xpcall(function()
+            return callback(unpack(args))
+        end, function(err)
+            return debug.traceback(tostring(err), 2)
+        end)
+        if not ok then
+            self:recordCrash(context, result)
+            if self.scan_dialog then
+                pcall(function() UIManager:close(self.scan_dialog) end)
+                self.scan_dialog = nil
+            end
+            UIManager:show(InfoMessage:new{
+                text = T(_("Collections Helper hit an error. Details were logged to %1"), self.diagnostic_log_path),
+            })
+            return true
+        end
+        return result
+    end
+end
+
+function CollectionsHelper:showDiagnostics()
+    local plugin_log_exists = lfs.attributes(self.diagnostic_log_path, "mode") == "file"
+    local plugin_log_status = plugin_log_exists
+        and _("The plugin error log exists.")
+        or _("The plugin error log will be created if a plugin error occurs.")
+    UIManager:show(InfoMessage:new{
+        text = T(_("%1\nPlugin log: %2\nKOReader crash log: %3\n\nAfter reproducing a crash, connect the Kobo over USB and copy the available log file(s) to your computer."),
+            plugin_log_status, self.diagnostic_log_path, self.koreader_crash_log_path),
+        height = Device.screen:scaleBySize(300),
+    })
 end
 
 function CollectionsHelper:getStorageRoots()
@@ -67,11 +138,13 @@ function CollectionsHelper:scanBooks(on_done)
     local visited_dirs = {}
     local skipped_dirs = 0
     local scanned_entries = 0
+    self:writeDiagnostic("INFO", "storage scan started")
     local scan_dialog = ProgressbarDialog:new{
         title = _("Scanning book storage"),
         subtitle = _("Checking internal storage and SD card…"),
         dismissable = false,
     }
+    self.scan_dialog = scan_dialog
     scan_dialog:show()
 
     local last_progress_update = os.time()
@@ -87,6 +160,7 @@ function CollectionsHelper:scanBooks(on_done)
             subtitle = T(_("Scanned %1 entries; found %2 books."), scanned_entries, #books),
             dismissable = false,
         }
+        self.scan_dialog = scan_dialog
         scan_dialog:show()
     end
 
@@ -111,6 +185,7 @@ function CollectionsHelper:scanBooks(on_done)
             end
 
             for _, root in ipairs(roots) do
+                self:writeDiagnostic("INFO", "scanning storage root " .. root)
                 local stack = {}
                 push_directory(stack, root)
                 while #stack > 0 do
@@ -163,6 +238,7 @@ function CollectionsHelper:scanBooks(on_done)
                         end
 
                         if scanned_entries % self.scan_batch_size == 0 then
+                            self:writeDiagnostic("INFO", T(_("scan progress: %1 entries, %2 books"), scanned_entries, #books))
                             coroutine.yield()
                         end
                     else
@@ -176,15 +252,16 @@ function CollectionsHelper:scanBooks(on_done)
             local ok, err = coroutine.resume(task)
             if not ok then
                 skipped_dirs = skipped_dirs + 1
-                logger.warn("Collections Helper: storage scan stopped:", err)
+                self:recordCrash("storage scan", debug.traceback(task, tostring(err)))
             end
             if coroutine.status(task) == "suspended" and ok then
                 update_scan_status()
-                UIManager:nextTick(resume_scan)
+                UIManager:nextTick(self:guard("scan resume", resume_scan))
                 return
             end
 
             UIManager:close(scan_dialog)
+            self.scan_dialog = nil
             table.sort(books, function(a, b)
                 local left = a.text:lower()
                 local right = b.text:lower()
@@ -193,9 +270,13 @@ function CollectionsHelper:scanBooks(on_done)
                 end
                 return left < right
             end)
-            on_done(books, skipped_dirs, scanned_entries)
+            self:writeDiagnostic("INFO", T(_("storage scan finished: %1 entries, %2 books, %3 skipped"),
+                scanned_entries, #books, skipped_dirs))
+            self:guard("finish storage scan", function()
+                on_done(books, skipped_dirs, scanned_entries)
+            end)()
         end
-        UIManager:nextTick(resume_scan)
+        UIManager:nextTick(self:guard("scan resume", resume_scan))
     end
 
     run_scan()
@@ -281,31 +362,31 @@ function CollectionsHelper:showMatrixPage()
     local buttons = {}
     table.insert(buttons, {
         { text = "← Collections", enabled = self.collection_offset > 1,
-            callback = function()
+            callback = self:guard("move to previous collections", function()
                 self.collection_offset = math.max(1, self.collection_offset - visible_columns)
                 self:showMatrixPage()
-            end },
+            end) },
         { text = "→ Collections", enabled = self.collection_offset + visible_columns <= #self.collections,
-            callback = function()
+            callback = self:guard("move to next collections", function()
                 self.collection_offset = self.collection_offset + visible_columns
                 self:showMatrixPage()
-            end },
+            end) },
         { text = "↑ Books", enabled = self.book_offset > 1,
-            callback = function()
+            callback = self:guard("move to previous books", function()
                 self.book_offset = math.max(1, self.book_offset - self.rows_per_page)
                 self:showMatrixPage()
-            end },
+            end) },
         { text = "↓ Books", enabled = self.book_offset + self.rows_per_page <= #self.books,
-            callback = function()
+            callback = self:guard("move to next books", function()
                 self.book_offset = self.book_offset + self.rows_per_page
                 self:showMatrixPage()
-            end },
+            end) },
     })
 
     table.insert(buttons, {
-        { text = _("+ Collection"), callback = function() self:showNewCollectionDialog() end },
-        { text = _("Save"), callback = function() self:saveMatrixChanges() end },
-        { text = _("Cancel"), callback = function() self:cancelMatrixChanges() end },
+        { text = _("+ Collection"), callback = self:guard("open add collection dialog", function() self:showNewCollectionDialog() end) },
+        { text = _("Save"), callback = self:guard("save matrix changes", function() self:saveMatrixChanges() end) },
+        { text = _("Cancel"), callback = self:guard("cancel matrix changes", function() self:cancelMatrixChanges() end) },
     })
 
     local header = {{ text = _("Book"), height = Device.screen:scaleBySize(44), align = "left" }}
@@ -340,15 +421,18 @@ function CollectionsHelper:showMatrixPage()
             local collection_name = self.collections[collection_index]
             local file = book.file
             local selected_collection = collection_name
+            local row_index = book_index
+            local column_index = collection_index
             table.insert(row, {
                 text = self.staged_membership[file][selected_collection] and "[x]" or "[ ]",
                 width = cell_width,
                 height = Device.screen:scaleBySize(58),
                 font_size = 22,
-                callback = function()
+                callback = self:guard("stage collection membership", function()
+                    self:writeDiagnostic("INFO", T(_("staging membership at book row %1, collection column %2"), row_index, column_index))
                     self.staged_membership[file][selected_collection] = not self.staged_membership[file][selected_collection] or nil
                     self:showMatrixPage()
-                end,
+                end),
             })
         end
         table.insert(buttons, row)
@@ -374,14 +458,14 @@ function CollectionsHelper:showNewCollectionDialog()
             {
                 text = _("Cancel"),
                 id = "close",
-                callback = function()
+                callback = self:guard("cancel add collection", function()
                     UIManager:close(dialog)
-                end,
+                end),
             },
             {
                 text = _("Add"),
                 is_enter_default = true,
-                callback = function()
+                callback = self:guard("create collection column", function()
                     local name = util.trim(dialog:getInputText())
                     if name == "" then
                         UIManager:show(InfoMessage:new{ text = _("Enter a collection name.") })
@@ -403,7 +487,7 @@ function CollectionsHelper:showNewCollectionDialog()
                     local visible_columns = self:getVisibleColumnCount()
                     self.collection_offset = math.max(1, #self.collections - visible_columns + 1)
                     self:showMatrixPage()
-                end,
+                end),
             },
         }},
     }

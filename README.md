@@ -22,3 +22,7 @@ Open **Collections matrix** from KOReader's main menu. When the scan finishes, s
 - Tap **Save** to apply all staged changes to KOReader collections, or **Cancel** to discard them.
 
 The scan covers supported book files in Kobo internal storage and the SD card when KOReader reports one. On large libraries, the view reports scan progress before opening the matrix. It reports folders it could not read after the scan.
+
+## Crash logs
+
+Open **Collections Helper diagnostics** from KOReader's main menu to see the log paths. Lua errors caught by the plugin are appended to `settings/collectionshelper-crash.log`. KOReader also creates its own `crash.log` when the app crashes; on Kobo it is normally at `/mnt/onboard/.adds/koreader/crash.log`. After reproducing a failure, connect the Kobo over USB and copy the available log file(s) to your computer. The plugin log can help with callback or scan errors; for a full app crash, include KOReader's `crash.log` too.
