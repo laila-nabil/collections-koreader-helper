@@ -451,7 +451,7 @@ function CollectionsHelper:refreshVisibleBooks()
     local filter = self.active_filter or { kind = "all" }
     for _, book in ipairs(self.books) do
         local collection_count = 0
-        for _ in pairs(self.staged_membership[book.file] or {}) do
+        for _ in pairs(self.original_membership[book.file] or {}) do
             collection_count = collection_count + 1
         end
         local include = filter.kind == "all"
@@ -525,7 +525,6 @@ function CollectionsHelper:showCollectionCountFilter()
                     UIManager:close(dialog)
                     self.active_filter = { kind = "fewer_than", count = count }
                     self.book_offset = 1
-                    self:refreshVisibleBooks()
                     self:showMatrixPage()
                 end),
             },
@@ -638,7 +637,6 @@ function CollectionsHelper:showMatrixPage()
                 callback = self:guard("stage collection membership", function()
                     self:writeDiagnostic("INFO", T(_("staging membership at book row %1, collection column %2"), row_index, column_index))
                     self.staged_membership[file][selected_collection] = not self.staged_membership[file][selected_collection] or nil
-                    self:refreshVisibleBooks()
                     self:showMatrixPage()
                 end),
             })
