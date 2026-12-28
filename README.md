@@ -1,6 +1,6 @@
 # Collections Helper for KOReader
 
-Collections Helper adds a **Collections matrix** to KOReader's main menu. It shows books as rows and collections as columns, so you can review and change membership in one place.
+Collections Helper adds a small launch menu to KOReader. Use **Setup** to choose which folders to scan, **Start** to open the book-by-collection matrix, and **Log** to inspect recent plugin and KOReader crash log entries.
 
 ## Install
 
@@ -14,15 +14,17 @@ If **Extract all files** is not available, unzip the archive on a computer and c
 
 ## How to use
 
-Open **Collections matrix** from KOReader's main menu. When the scan finishes, supported book documents appear as rows and collections as columns. Image files, scripts, and Kobo/KOReader dictionary files such as `dicthtml-*` are excluded. Rows use the readable book title from metadata when available; if metadata has no title, the filename is shown without its extension. `!` marks a book that belongs to no collection. Duplicate titles include the filename and folder path to tell them apart.
+Open **Collections Helper** from KOReader's main menu. In **Setup**, choose **Add folder…** and select each folder to scan, such as a books folder on internal storage and one on the SD card. Add a parent folder to include its subfolders. Remove folders from Setup when you no longer want them scanned; the list is saved between launches. The first run starts with no folders selected.
+
+Choose **Start** to scan only the selected folders. Supported book documents appear as rows and collections as columns. Image files, scripts, and Kobo/KOReader dictionary files such as `dicthtml-*` are excluded. Rows use the readable book title from metadata when available; if metadata has no title, the filename is shown without its extension. `!` marks a book that belongs to no collection. Duplicate titles include the filename and folder path to tell them apart.
 
 - Tap a checkbox cell to stage that book's membership in that collection. The matrix reflects changes immediately, but they are not written until you tap **Save**.
 - Use the left/right arrow buttons to move across collection columns and the up/down arrows to move through book rows. The book name column stays visible as you change collection pages. Hold a collection header to see its full name if it is shortened to fit.
 - Tap **+ Collection** to add a collection column. The new collection is staged with your other changes and is created when you save.
 - Tap **Save** to apply all staged changes to KOReader collections, or **Cancel** to discard them.
 
-The scan covers supported book files in Kobo internal storage and the SD card when KOReader reports one. On large libraries, the view reports scan progress before opening the matrix. It reports folders it could not read after the scan.
+On large libraries, the view reports scan progress before opening the matrix. It reports folders it could not read after the scan.
 
 ## Crash logs
 
-Open **Collections Helper diagnostics** from KOReader's main menu to see the log paths. Lua errors caught by the plugin are appended to `settings/collectionshelper-crash.log`. KOReader also creates its own `crash.log` when the app crashes; on Kobo it is normally at `/mnt/onboard/.adds/koreader/crash.log`. After reproducing a failure, connect the Kobo over USB and copy the available log file(s) to your computer. The plugin log can help with callback or scan errors; for a full app crash, include KOReader's `crash.log` too.
+Choose **Log** in Collections Helper to view the recent contents and paths of `settings/collectionshelper-crash.log` and KOReader's `crash.log`. The plugin log records caught plugin errors; KOReader's log is useful for full application crashes. Connect the Kobo over USB to copy either file to a computer.

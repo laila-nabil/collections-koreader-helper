@@ -2,11 +2,11 @@
 
 ## Project Structure
 
-The plugin lives in `collectionshelper.koplugin/`. KOReader loads the plugin from `main.lua`; `_meta.lua` supplies its display name and description. The plugin uses KOReader's existing `readcollection` data and UI widgets rather than maintaining a separate collection database. Its matrix scans supported books on Kobo internal storage and the SD card when available. There is no test suite yet.
+The plugin lives in `collectionshelper.koplugin/`. KOReader loads the plugin from `main.lua`; `_meta.lua` supplies its display name and description. The launch menu provides Start, Setup, and Log. Setup stores selected scan folders in `settings/collectionshelper.lua`; the scanner recursively scans only those folders. The matrix uses KOReader's existing `readcollection` data and UI widgets rather than maintaining a separate collection database. There is no test suite yet.
 
 ## Development and Verification
 
-Install or symlink `collectionshelper.koplugin/` into KOReader's `plugins/` directory, restart KOReader, and enable **Collections Helper** in Plugin management. Open **Collections matrix** from the main menu. Verify row and column arrows, membership checkboxes, `!` for books in no collections, staged edits, creating a column, Save persistence, and Cancel discard on a Kobo with books in internal and SD folders. Confirm PNGs, scripts, and dictionary files such as `dicthtml-*` are excluded, and unreadable folders do not stop the scan. Confirm caught plugin errors appear in `settings/collectionshelper-crash.log` and KOReader crashes remain available in `crash.log`.
+Install or symlink `collectionshelper.koplugin/` into KOReader's `plugins/` directory, restart KOReader, and enable **Collections Helper** in Plugin management. In the plugin, verify Setup adds/removes persistent folders and Start scans only those folders. Check matrix arrows, membership checkboxes, `!` for books in no collections, staged edits, collection creation, Save persistence, and Cancel discard. Confirm PNGs, scripts, and dictionary files such as `dicthtml-*` are excluded, unreadable folders do not stop the scan, and Log displays available plugin and KOReader crash log entries.
 
 This repository does not currently include KOReader's Lua runtime or build scripts. Test inside a KOReader installation. If available, run `luac -p collectionshelper.koplugin/main.lua collectionshelper.koplugin/_meta.lua` for a syntax check.
 

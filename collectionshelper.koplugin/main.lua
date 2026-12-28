@@ -6,7 +6,9 @@ local ffiUtil = require("ffi/util")
 local InfoMessage = require("ui/widget/infomessage")
 local InputDialog = require("ui/widget/inputdialog")
 local lfs = require("libs/libkoreader-lfs")
+local LuaSettings = require("luasettings")
 local logger = require("logger")
+local PathChooser = require("ui/widget/pathchooser")
 local ProgressbarDialog = require("ui/widget/progressbardialog")
 local ReadCollection = require("readcollection")
 local UIManager = require("ui/uimanager")
@@ -20,6 +22,7 @@ local CollectionsHelper = WidgetContainer:extend{
     name = "collectionshelper",
     scan_batch_size = 120,
     rows_per_page = 9,
+    settings_file = DataStorage:getSettingsDir() .. "/collectionshelper.lua",
 }
 
 local function isDictionaryPath(path)
@@ -35,6 +38,7 @@ local function isDictionaryFile(filename)
 end
 
 function CollectionsHelper:init()
+    self.settings = LuaSettings:open(self.settings_file)
     self.diagnostic_log_path = DataStorage:getSettingsDir() .. "/collectionshelper-crash.log"
     self.koreader_crash_log_path = DataStorage:getDataDir() .. "/crash.log"
     self:writeDiagnostic("INFO", "plugin initialized")
@@ -42,18 +46,112 @@ function CollectionsHelper:init()
 end
 
 function CollectionsHelper:addToMainMenu(menu_items)
-    menu_items.uncollected_books = {
-        text = _("Collections matrix"),
-        callback = self:guard("open matrix", function()
-            self:openMatrix()
+    menu_items.collections_helper = {
+        text = _("Collections Helper"),
+        callback = self:guard("open Collections Helper", function()
+            self:showHome()
         end),
     }
-    menu_items.collections_helper_diagnostics = {
-        text = _("Collections Helper diagnostics"),
-        callback = self:guard("show diagnostics", function()
-            self:showDiagnostics()
-        end),
+end
+
+function CollectionsHelper:getScanFolders()
+    return self.settings:readSetting("scan_folders", {})
+end
+
+function CollectionsHelper:saveScanFolders(folders)
+    self.settings:saveSetting("scan_folders", folders)
+    self.settings:flush()
+end
+
+function CollectionsHelper:showHome()
+    if #self:getScanFolders() == 0 then
+        self:showSetup()
+        return
+    end
+    local dialog
+    dialog = ButtonDialog:new{
+        title = _("Collections Helper"),
+        buttons = {
+            {{ text = _("Start"), callback = self:guard("start matrix", function()
+                UIManager:close(dialog)
+                local folders = self:getScanFolders()
+                if #folders == 0 then
+                    self:showSetup()
+                    return
+                end
+                self:openMatrix()
+            end) }},
+            {{ text = _("Setup"), callback = self:guard("open scan setup", function()
+                UIManager:close(dialog)
+                self:showSetup()
+            end) }},
+            {{ text = _("Log"), callback = self:guard("show diagnostics", function()
+                UIManager:close(dialog)
+                self:showDiagnostics()
+            end) }},
+            {{ text = _("Close"), id = "close", callback = function() UIManager:close(dialog) end }},
+        },
+        width = math.min(Device.screen:getWidth() - Device.screen:scaleBySize(24), Device.screen:scaleBySize(480)),
+        dismissable = true,
     }
+    UIManager:show(dialog)
+end
+
+function CollectionsHelper:showSetup()
+    local folders = self:getScanFolders()
+    local buttons = {}
+    table.insert(buttons, {{ text = _("Add folder…"), callback = self:guard("choose scan folder", function()
+        UIManager:show(PathChooser:new{
+            path = Device.home_dir,
+            select_directory = true,
+            select_file = false,
+            onConfirm = self:guard("add scan folder", function(path)
+                local canonical = ffiUtil.realpath(path) or path
+                local current = self:getScanFolders()
+                for _, folder in ipairs(current) do
+                    if (ffiUtil.realpath(folder) or folder) == canonical then
+                        self:showSetup()
+                        UIManager:show(InfoMessage:new{ text = _("That folder is already selected.") })
+                        return
+                    end
+                end
+                table.insert(current, canonical)
+                table.sort(current, function(a, b) return a:lower() < b:lower() end)
+                self:saveScanFolders(current)
+                self:writeDiagnostic("INFO", "scan folder added " .. canonical)
+                self:showSetup()
+            end),
+        })
+    end) }})
+
+    if #folders == 0 then
+        table.insert(buttons, {{ text = _("No folders selected"), enabled = false }})
+    else
+        for index, folder in ipairs(folders) do
+            local folder_index = index
+            table.insert(buttons, {{ text = T(_("Remove: %1"), folder), callback = self:guard("remove scan folder", function()
+                local updated = self:getScanFolders()
+                table.remove(updated, folder_index)
+                self:saveScanFolders(updated)
+                self:writeDiagnostic("INFO", "scan folder removed " .. folder)
+                self:showSetup()
+            end) }})
+        end
+    end
+    table.insert(buttons, {{ text = _("Done"), id = "close", callback = function()
+        UIManager:close(self.setup_dialog)
+        self.setup_dialog = nil
+    end }})
+    if self.setup_dialog then
+        UIManager:close(self.setup_dialog)
+    end
+    self.setup_dialog = ButtonDialog:new{
+        title = _("Folders to scan"),
+        buttons = buttons,
+        width = Device.screen:getWidth() - Device.screen:scaleBySize(24),
+        dismissable = true,
+    }
+    UIManager:show(self.setup_dialog)
 end
 
 function CollectionsHelper:writeDiagnostic(context, message)
@@ -105,14 +203,27 @@ function CollectionsHelper:guard(context, callback)
 end
 
 function CollectionsHelper:showDiagnostics()
-    local plugin_log_exists = lfs.attributes(self.diagnostic_log_path, "mode") == "file"
-    local plugin_log_status = plugin_log_exists
-        and _("The plugin error log exists.")
-        or _("The plugin error log will be created if a plugin error occurs.")
+    local function read_log_tail(path)
+        local file = io.open(path, "r")
+        if not file then
+            return _("(not found)")
+        end
+        local size = file:seek("end") or 0
+        local start = math.max(0, size - 6000)
+        file:seek("set", start)
+        local content = file:read("*a") or ""
+        file:close()
+        if start > 0 then
+            content = _("… earlier log lines omitted …\n") .. content
+        end
+        return content == "" and _("(empty)") or content
+    end
+    local plugin_log = read_log_tail(self.diagnostic_log_path)
+    local koreader_log = read_log_tail(self.koreader_crash_log_path)
     UIManager:show(InfoMessage:new{
-        text = T(_("%1\nPlugin log: %2\nKOReader crash log: %3\n\nAfter reproducing a crash, connect the Kobo over USB and copy the available log file(s) to your computer."),
-            plugin_log_status, self.diagnostic_log_path, self.koreader_crash_log_path),
-        height = Device.screen:scaleBySize(300),
+        text = T(_("Plugin log (%1):\n%2\n\nKOReader crash log (%3):\n%4\n\nConnect the Kobo over USB to copy either file."),
+            self.diagnostic_log_path, plugin_log, self.koreader_crash_log_path, koreader_log),
+        height = Device.screen:getHeight() - Device.screen:scaleBySize(80),
     })
 end
 
@@ -130,10 +241,8 @@ function CollectionsHelper:getStorageRoots()
         end
     end
 
-    add_root(Device.home_dir)
-    local ok, has_sd, sd_path = pcall(Device.hasExternalSD, Device)
-    if ok and has_sd then
-        add_root(sd_path)
+    for _, path in ipairs(self:getScanFolders()) do
+        add_root(path)
     end
     return roots
 end
