@@ -538,7 +538,7 @@ function CollectionsHelper:showCollectionSelectionDialog()
     local dialog
     local function rebuild_dialog()
         local buttons = {}
-        for _, collection_name in ipairs(self.collections) do
+        for collection_index, collection_name in ipairs(self.collections) do
             local name = collection_name
             local shown_name = name == ReadCollection.default_collection_name and _("Favorites") or name
             table.insert(buttons, {{
