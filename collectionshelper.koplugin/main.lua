@@ -442,6 +442,97 @@ function CollectionsHelper:prepareMatrixState()
         self.original_membership[book.file] = util.tableDeepCopy(membership)
         self.staged_membership[book.file] = util.tableDeepCopy(membership)
     end
+    self.active_filter = { kind = "all" }
+    self:refreshVisibleBooks()
+end
+
+function CollectionsHelper:refreshVisibleBooks()
+    self.visible_books = {}
+    local filter = self.active_filter or { kind = "all" }
+    for _, book in ipairs(self.books) do
+        local collection_count = 0
+        for _ in pairs(self.staged_membership[book.file] or {}) do
+            collection_count = collection_count + 1
+        end
+        local include = filter.kind == "all"
+        if filter.kind == "none" then
+            include = collection_count == 0
+        elseif filter.kind == "fewer_than" then
+            include = collection_count < filter.count
+        end
+        if include then
+            table.insert(self.visible_books, book)
+        end
+    end
+    self.book_offset = math.min(self.book_offset or 1, math.max(1, #self.visible_books))
+end
+
+function CollectionsHelper:showFilterDialog()
+    local current_filter = self.active_filter or { kind = "all" }
+    local filter_name = current_filter.kind == "all" and _("All books")
+        or current_filter.kind == "none" and _("Books with no collections")
+        or T(_("Books with fewer than %1 collections"), current_filter.count)
+    local dialog
+    dialog = ButtonDialog:new{
+        title = T(_("Filter books — current: %1"), filter_name),
+        buttons = {
+            {{ text = _("All books"), callback = function()
+                self.active_filter = { kind = "all" }
+                self.book_offset = 1
+                self:refreshVisibleBooks()
+                UIManager:close(dialog)
+                self:showMatrixPage()
+            end }},
+            {{ text = _("Books with no collections"), callback = function()
+                self.active_filter = { kind = "none" }
+                self.book_offset = 1
+                self:refreshVisibleBooks()
+                UIManager:close(dialog)
+                self:showMatrixPage()
+            end }},
+            {{ text = _("Books with fewer than…"), callback = function()
+                UIManager:close(dialog)
+                self:showCollectionCountFilter()
+            end }},
+            {{ text = _("Back"), id = "close", callback = function() UIManager:close(dialog) end }},
+        },
+        width = Device.screen:getWidth() - Device.screen:scaleBySize(24),
+        dismissable = true,
+    }
+    UIManager:show(dialog)
+end
+
+function CollectionsHelper:showCollectionCountFilter()
+    local dialog
+    dialog = InputDialog:new{
+        title = _("Show books with fewer than this many collections"),
+        input_hint = _("Enter a positive number"),
+        buttons = {{
+            {
+                text = _("Cancel"),
+                id = "close",
+                callback = function() UIManager:close(dialog) end,
+            },
+            {
+                text = _("Apply"),
+                is_enter_default = true,
+                callback = self:guard("apply collection count filter", function()
+                    local count = tonumber(util.trim(dialog:getInputText()))
+                    if not count or count < 1 or count % 1 ~= 0 then
+                        UIManager:show(InfoMessage:new{ text = _("Enter a positive whole number.") })
+                        return
+                    end
+                    UIManager:close(dialog)
+                    self.active_filter = { kind = "fewer_than", count = count }
+                    self.book_offset = 1
+                    self:refreshVisibleBooks()
+                    self:showMatrixPage()
+                end),
+            },
+        }},
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
 end
 
 function CollectionsHelper:getVisibleColumnCount()
@@ -462,9 +553,9 @@ function CollectionsHelper:showMatrixPage()
     end
 
     local visible_columns, cell_width, dialog_width = self:getVisibleColumnCount()
-    local last_book = math.min(#self.books, self.book_offset + self.rows_per_page - 1)
+    local last_book = math.min(#self.visible_books, self.book_offset + self.rows_per_page - 1)
     local last_collection = math.min(#self.collections, self.collection_offset + visible_columns - 1)
-    local page_count = math.max(1, math.ceil(#self.books / self.rows_per_page))
+    local page_count = math.max(1, math.ceil(#self.visible_books / self.rows_per_page))
     local column_page_count = math.max(1, math.ceil(#self.collections / visible_columns))
     local title = T(_("Collections matrix — books %1/%2, collections %3/%4"),
         math.ceil(self.book_offset / self.rows_per_page), page_count,
@@ -486,7 +577,7 @@ function CollectionsHelper:showMatrixPage()
                 self.book_offset = math.max(1, self.book_offset - self.rows_per_page)
                 self:showMatrixPage()
             end) },
-        { text = "↓", font_size = 18, enabled = self.book_offset + self.rows_per_page <= #self.books,
+        { text = "↓", font_size = 18, enabled = self.book_offset + self.rows_per_page <= #self.visible_books,
             callback = self:guard("move to next books", function()
                 self.book_offset = self.book_offset + self.rows_per_page
                 self:showMatrixPage()
@@ -494,6 +585,7 @@ function CollectionsHelper:showMatrixPage()
     })
 
     table.insert(buttons, {
+        { text = _("Filter"), callback = self:guard("open book filters", function() self:showFilterDialog() end) },
         { text = _("+ Collection"), callback = self:guard("open add collection dialog", function() self:showNewCollectionDialog() end) },
         { text = _("Save"), callback = self:guard("save matrix changes", function() self:saveMatrixChanges() end) },
         { text = _("Cancel"), callback = self:guard("cancel matrix changes", function() self:cancelMatrixChanges() end) },
@@ -516,13 +608,14 @@ function CollectionsHelper:showMatrixPage()
     end
     table.insert(buttons, header)
 
-    if #self.books == 0 then
-        table.insert(buttons, {{ text = _("No supported books found"),
+    if #self.visible_books == 0 then
+        local empty_text = #self.books == 0 and _("No supported books found") or _("No books match this filter")
+        table.insert(buttons, {{ text = empty_text,
             height = Device.screen:scaleBySize(52), align = "left", callback = function() end }})
     end
 
     for book_index = self.book_offset, last_book do
-        local book = self.books[book_index]
+        local book = self.visible_books[book_index]
         local has_membership = next(self.staged_membership[book.file]) ~= nil
         local label = (has_membership and "  " or "! ") .. book.label
         local row = {{
@@ -545,6 +638,7 @@ function CollectionsHelper:showMatrixPage()
                 callback = self:guard("stage collection membership", function()
                     self:writeDiagnostic("INFO", T(_("staging membership at book row %1, collection column %2"), row_index, column_index))
                     self.staged_membership[file][selected_collection] = not self.staged_membership[file][selected_collection] or nil
+                    self:refreshVisibleBooks()
                     self:showMatrixPage()
                 end),
             })

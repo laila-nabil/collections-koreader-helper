@@ -20,6 +20,7 @@ Choose **Start** to scan only the selected folders. Supported book documents app
 
 - Tap a checkbox cell to stage that book's membership in that collection. The matrix reflects changes immediately, but they are not written until you tap **Save**.
 - Use the left/right arrow buttons to move across collection columns and the up/down arrows to move through book rows. The book name column stays visible as you change collection pages. Hold a collection header to see its full name if it is shortened to fit.
+- Tap **Filter** to show all books, books with no collection memberships, or books with fewer than a positive number of memberships. The count filter includes books with zero memberships too. Filters update as you stage checkbox changes.
 - Tap **+ Collection** to add a collection column. The new collection is staged with your other changes and is created when you save.
 - Tap **Save** to apply all staged changes to KOReader collections, or **Cancel** to discard them.
 
