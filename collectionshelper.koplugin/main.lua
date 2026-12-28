@@ -19,7 +19,7 @@ local unpack = unpack or table.unpack
 local CollectionsHelper = WidgetContainer:extend{
     name = "collectionshelper",
     scan_batch_size = 120,
-    rows_per_page = 6,
+    rows_per_page = 9,
 }
 
 function CollectionsHelper:init()
@@ -338,9 +338,9 @@ function CollectionsHelper:getVisibleColumnCount()
     local screen_width = Device.screen:getWidth()
     local dialog_width = screen_width - Device.screen:scaleBySize(24)
     local content_width = dialog_width - Device.screen:scaleBySize(44)
-    local target_book_width = math.floor(content_width * 0.43)
-    local cell_width = Device.screen:scaleBySize(76)
-    local spacing = Device.screen:scaleBySize(4)
+    local target_book_width = math.floor(content_width * 0.30)
+    local cell_width = Device.screen:scaleBySize(56)
+    local spacing = Device.screen:scaleBySize(2)
     local remaining = content_width - target_book_width - spacing * 4
     return math.max(1, math.floor(remaining / (cell_width + spacing))), cell_width, dialog_width
 end
@@ -361,22 +361,22 @@ function CollectionsHelper:showMatrixPage()
         math.ceil(self.collection_offset / visible_columns), column_page_count)
     local buttons = {}
     table.insert(buttons, {
-        { text = "← Collections", enabled = self.collection_offset > 1,
+        { text = "←", font_size = 18, enabled = self.collection_offset > 1,
             callback = self:guard("move to previous collections", function()
                 self.collection_offset = math.max(1, self.collection_offset - visible_columns)
                 self:showMatrixPage()
             end) },
-        { text = "→ Collections", enabled = self.collection_offset + visible_columns <= #self.collections,
+        { text = "→", font_size = 18, enabled = self.collection_offset + visible_columns <= #self.collections,
             callback = self:guard("move to next collections", function()
                 self.collection_offset = self.collection_offset + visible_columns
                 self:showMatrixPage()
             end) },
-        { text = "↑ Books", enabled = self.book_offset > 1,
+        { text = "↑", font_size = 18, enabled = self.book_offset > 1,
             callback = self:guard("move to previous books", function()
                 self.book_offset = math.max(1, self.book_offset - self.rows_per_page)
                 self:showMatrixPage()
             end) },
-        { text = "↓ Books", enabled = self.book_offset + self.rows_per_page <= #self.books,
+        { text = "↓", font_size = 18, enabled = self.book_offset + self.rows_per_page <= #self.books,
             callback = self:guard("move to next books", function()
                 self.book_offset = self.book_offset + self.rows_per_page
                 self:showMatrixPage()
@@ -389,15 +389,19 @@ function CollectionsHelper:showMatrixPage()
         { text = _("Cancel"), callback = self:guard("cancel matrix changes", function() self:cancelMatrixChanges() end) },
     })
 
-    local header = {{ text = _("Book"), height = Device.screen:scaleBySize(44), align = "left" }}
+    local header = {{ text = _("Book"), height = Device.screen:scaleBySize(38), align = "left", font_size = 16 }}
     for collection_index = self.collection_offset, last_collection do
         local name = self.collections[collection_index]
         local shown_name = name == ReadCollection.default_collection_name and _("Favorites") or name
         table.insert(header, {
             text = shown_name,
             width = cell_width,
-            height = Device.screen:scaleBySize(44),
+            height = Device.screen:scaleBySize(38),
+            font_size = 14,
             callback = function() end,
+            hold_callback = self:guard("show full collection name", function()
+                UIManager:show(InfoMessage:new{ text = shown_name })
+            end),
         })
     end
     table.insert(buttons, header)
@@ -413,9 +417,9 @@ function CollectionsHelper:showMatrixPage()
         local label = (has_membership and "  " or "! ") .. book.label
         local row = {{
             text = label,
-            height = Device.screen:scaleBySize(58),
+            height = Device.screen:scaleBySize(48),
             align = "left",
-            font_size = 18,
+            font_size = 16,
         }}
         for collection_index = self.collection_offset, last_collection do
             local collection_name = self.collections[collection_index]
@@ -426,8 +430,8 @@ function CollectionsHelper:showMatrixPage()
             table.insert(row, {
                 text = self.staged_membership[file][selected_collection] and "[x]" or "[ ]",
                 width = cell_width,
-                height = Device.screen:scaleBySize(58),
-                font_size = 22,
+                height = Device.screen:scaleBySize(48),
+                font_size = 18,
                 callback = self:guard("stage collection membership", function()
                     self:writeDiagnostic("INFO", T(_("staging membership at book row %1, collection column %2"), row_index, column_index))
                     self.staged_membership[file][selected_collection] = not self.staged_membership[file][selected_collection] or nil
