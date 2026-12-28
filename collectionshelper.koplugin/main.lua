@@ -42,7 +42,24 @@ function CollectionsHelper:init()
     self.diagnostic_log_path = DataStorage:getSettingsDir() .. "/collectionshelper-crash.log"
     self.koreader_crash_log_path = DataStorage:getDataDir() .. "/crash.log"
     self:writeDiagnostic("INFO", "plugin initialized")
+    self:logBattery("plugin initialized")
     self.ui.menu:registerToMainMenu(self)
+end
+
+function CollectionsHelper:logBattery(context)
+    if not Device:hasBattery() then
+        return
+    end
+    local ok, capacity, charging = pcall(function()
+        local power_device = Device:getPowerDevice()
+        return power_device:getCapacity(), power_device:isCharging()
+    end)
+    if ok then
+        self:writeDiagnostic("BATTERY", context .. ": " .. tostring(capacity)
+            .. "%, charging=" .. tostring(charging))
+    else
+        self:writeDiagnostic("BATTERY", context .. ": unavailable (" .. tostring(capacity) .. ")")
+    end
 end
 
 function CollectionsHelper:addToMainMenu(menu_items)
@@ -64,6 +81,7 @@ function CollectionsHelper:saveScanFolders(folders)
 end
 
 function CollectionsHelper:showHome()
+    self:logBattery("plugin opened")
     if #self:getScanFolders() == 0 then
         self:showSetup()
         return
@@ -263,6 +281,7 @@ function CollectionsHelper:scanBooks(on_done)
     local skipped_dirs = 0
     local scanned_entries = 0
     self:writeDiagnostic("INFO", "storage scan started")
+    self:logBattery("scan started")
     local scan_dialog = ProgressbarDialog:new{
         title = _("Scanning book storage"),
         subtitle = _("Checking internal storage and SD card…"),
@@ -382,6 +401,7 @@ function CollectionsHelper:scanBooks(on_done)
             end)
             self:writeDiagnostic("INFO", T(_("storage scan finished: %1 entries, %2 books, %3 skipped"),
                 scanned_entries, #books, skipped_dirs))
+            self:logBattery("scan finished")
             self:guard("finish storage scan", function()
                 on_done(books, skipped_dirs, scanned_entries)
             end)()
@@ -710,7 +730,7 @@ function CollectionsHelper:showMatrixPage()
 
     for book_index = self.book_offset, last_book do
         local book = self.visible_books[book_index]
-        local has_membership = next(self.staged_membership[book.file]) ~= nil
+        local has_membership = next(self.original_membership[book.file]) ~= nil
         local label = (has_membership and "  " or "! ") .. book.label
         local row = {{
             text = label,
@@ -725,14 +745,17 @@ function CollectionsHelper:showMatrixPage()
             local row_index = book_index
             local column_index = collection_index
             table.insert(row, {
-                text = self.staged_membership[file][selected_collection] and "[x]" or "[ ]",
+                text = "□",
+                checked_func = function()
+                    return self.staged_membership[file][selected_collection] == true
+                end,
+                checkmark = "✓",
                 width = cell_width,
                 height = Device.screen:scaleBySize(48),
                 font_size = 18,
                 callback = self:guard("stage collection membership", function()
                     self:writeDiagnostic("INFO", T(_("staging membership at book row %1, collection column %2"), row_index, column_index))
                     self.staged_membership[file][selected_collection] = not self.staged_membership[file][selected_collection] or nil
-                    self:showMatrixPage()
                 end),
             })
         end
@@ -798,6 +821,7 @@ function CollectionsHelper:showNewCollectionDialog()
 end
 
 function CollectionsHelper:saveMatrixChanges()
+    self:logBattery("save started")
     for name in pairs(self.new_collections) do
         if not ReadCollection.coll[name] then
             ReadCollection:addCollection(name)
@@ -819,9 +843,11 @@ function CollectionsHelper:saveMatrixChanges()
     self:refreshVisibleBooks()
     self:showMatrixPage()
     UIManager:show(InfoMessage:new{ text = _("Collection changes saved.") })
+    self:logBattery("save finished")
 end
 
 function CollectionsHelper:cancelMatrixChanges()
+    self:logBattery("changes cancelled")
     if self.matrix_dialog then
         UIManager:close(self.matrix_dialog)
         self.matrix_dialog = nil

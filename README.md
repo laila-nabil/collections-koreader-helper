@@ -28,4 +28,4 @@ On large libraries, the view reports scan progress before opening the matrix. It
 
 ## Crash logs
 
-Choose **Log** in Collections Helper to view the recent contents and paths of `settings/collectionshelper-crash.log` and KOReader's `crash.log`. The plugin log records caught plugin errors; KOReader's log is useful for full application crashes. Connect the Kobo over USB to copy either file to a computer.
+Choose **Log** in Collections Helper to view the recent contents and paths of `settings/collectionshelper-crash.log` and KOReader's `crash.log`. The plugin log records caught plugin errors and battery percentage/charging checkpoints at plugin open, scan start/end, and Save/Cancel. KOReader's log is useful for full application crashes. Connect the Kobo over USB to copy either file to a computer.
