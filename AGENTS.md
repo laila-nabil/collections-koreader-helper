@@ -2,7 +2,7 @@
 
 ## Project Structure
 
-The plugin lives in `collectionshelper.koplugin/`. KOReader loads the plugin from `main.lua`; `_meta.lua` supplies its display name and description. The launch menu provides Manage Books Collection, Setup Scan Folders, and Crash Logs. Setup stores selected scan folders in `settings/collectionshelper.lua`; the scanner recursively scans only those folders. The matrix uses KOReader's existing `readcollection` data and UI widgets rather than maintaining a separate collection database. There is no test suite yet.
+The plugin lives in `collectionshelper.koplugin/`. KOReader loads the plugin from `main.lua`; `_meta.lua` supplies its display name and description. The launch menu provides Manage Books Collection, Setup Scan Folders, and Crash Logs. Setup stores selected scan folders in `settings/collectionshelper.lua`; the scanner recursively scans only those folders. A serialized book list cache is stored in the same settings file and refreshed after scans and saves. The matrix uses KOReader's existing `readcollection` data and UI widgets rather than maintaining a separate collection database. There is no test suite yet.
 
 ## Development and Verification
 

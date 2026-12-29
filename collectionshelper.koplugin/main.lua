@@ -80,6 +80,46 @@ function CollectionsHelper:saveScanFolders(folders)
     self.settings:flush()
 end
 
+function CollectionsHelper:saveBookCache(books)
+    local cache = {}
+    for _, book in ipairs(books) do
+        table.insert(cache, {
+            file = book.file,
+            text = book.text,
+            filename = book.filename,
+            directory = book.directory,
+        })
+    end
+    self.settings:saveSetting("book_cache", cache)
+    self.settings:flush()
+end
+
+function CollectionsHelper:showMatrixOpenOptions()
+    local cache = self.settings:readSetting("book_cache", {})
+    if #cache == 0 then
+        self:openMatrix()
+        return
+    end
+    local dialog
+    dialog = ButtonDialog:new{
+        title = _("Open book list"),
+        buttons = {
+            {{ text = _("Open cached list"), callback = self:guard("open cached book list", function()
+                UIManager:close(dialog)
+                self:openCachedMatrix(cache)
+            end) }},
+            {{ text = _("Refresh folder scan"), callback = self:guard("refresh book scan", function()
+                UIManager:close(dialog)
+                self:openMatrix()
+            end) }},
+            {{ text = _("Cancel"), id = "close", callback = function() UIManager:close(dialog) end }},
+        },
+        width = Device.screen:getWidth() - Device.screen:scaleBySize(24),
+        dismissable = true,
+    }
+    UIManager:show(dialog)
+end
+
 function CollectionsHelper:showHome()
     self:logBattery("plugin opened")
     if #self:getScanFolders() == 0 then
@@ -97,7 +137,7 @@ function CollectionsHelper:showHome()
                     self:showSetup()
                     return
                 end
-                self:openMatrix()
+                self:showMatrixOpenOptions()
             end) }},
             {{ text = _("Setup Scan Folders"), callback = self:guard("open scan setup", function()
                 UIManager:close(dialog)
@@ -402,6 +442,7 @@ function CollectionsHelper:scanBooks(on_done)
             self:writeDiagnostic("INFO", T(_("storage scan finished: %1 entries, %2 books, %3 skipped"),
                 scanned_entries, #books, skipped_dirs))
             self:logBattery("scan finished")
+            self:saveBookCache(books)
             self:guard("finish storage scan", function()
                 on_done(books, skipped_dirs, scanned_entries)
             end)()
@@ -414,21 +455,29 @@ end
 
 function CollectionsHelper:openMatrix()
     self:scanBooks(function(books, skipped_dirs, scanned_entries)
-        self.books = books
-        self.skipped_dirs = skipped_dirs
-        self.scanned_entries = scanned_entries
-        self:prepareMatrixState()
-        self.book_offset = 1
-        self.collection_offset = 1
-        self:showMatrixPage()
-        if skipped_dirs > 0 then
-            UIManager:show(InfoMessage:new{
-                text = T(_("Matrix ready. Skipped %1 inaccessible folders."), skipped_dirs),
-            })
-        elseif #books == 0 then
-            UIManager:show(InfoMessage:new{ text = _("No supported books found in internal storage or SD card.") })
-        end
+        self:showMatrixWithBooks(books, skipped_dirs, scanned_entries)
     end)
+end
+
+function CollectionsHelper:openCachedMatrix(books)
+    self:showMatrixWithBooks(books, 0, #books)
+end
+
+function CollectionsHelper:showMatrixWithBooks(books, skipped_dirs, scanned_entries)
+    self.books = books
+    self.skipped_dirs = skipped_dirs
+    self.scanned_entries = scanned_entries
+    self:prepareMatrixState()
+    self.book_offset = 1
+    self.collection_offset = 1
+    self:showMatrixPage()
+    if skipped_dirs > 0 then
+        UIManager:show(InfoMessage:new{
+            text = T(_("Matrix ready. Skipped %1 inaccessible folders."), skipped_dirs),
+        })
+    elseif #books == 0 then
+        UIManager:show(InfoMessage:new{ text = _("No supported books found in selected folders.") })
+    end
 end
 
 function CollectionsHelper:prepareMatrixState()
@@ -831,6 +880,7 @@ function CollectionsHelper:saveMatrixChanges()
         ReadCollection:addRemoveItemMultiple(book.file, self.staged_membership[book.file])
     end
     ReadCollection:write()
+    self:saveBookCache(self.books)
     self.new_collections = {}
     self.hidden_collections = {}
     self.active_filter = { kind = "all" }
