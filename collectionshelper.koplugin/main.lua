@@ -794,7 +794,7 @@ function CollectionsHelper:showMatrixPage()
             local row_index = book_index
             local column_index = collection_index
             table.insert(row, {
-                text = "□",
+                text = "",
                 checked_func = function()
                     return self.staged_membership[file][selected_collection] == true
                 end,
